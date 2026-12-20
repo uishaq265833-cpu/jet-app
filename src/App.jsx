@@ -1,5 +1,7 @@
+
 import React, { useEffect, useState } from "react";
 import ActivationGate from "./ActivationGate.jsx";
+import AdminPage from "./AdminPage.jsx";
 
 function StudyHome() {
   return (
@@ -18,5 +20,7 @@ export default function App() {
     window.addEventListener("hashchange", on);
     return () => window.removeEventListener("hashchange", on);
   }, []);
-  return hash === "#/home" ? <StudyHome /> : <ActivationGate />;
+  if (hash === "#/admin") return <AdminPage />;
+  if (hash === "#/home") return <StudyHome />;
+  return <ActivationGate />;
 }
