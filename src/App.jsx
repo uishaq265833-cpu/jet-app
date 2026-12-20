@@ -1,7 +1,7 @@
-
 import React, { useEffect, useState } from "react";
 import ActivationGate from "./ActivationGate.jsx";
 import AdminPage from "./AdminPage.jsx";
+import InstallBanner from "./InstallBanner.jsx";
 
 function StudyHome() {
   return (
@@ -22,5 +22,10 @@ export default function App() {
   }, []);
   if (hash === "#/admin") return <AdminPage />;
   if (hash === "#/home") return <StudyHome />;
-  return <ActivationGate />;
+  return (
+    <>
+      <ActivationGate />
+      <InstallBanner />
+    </>
+  );
 }
