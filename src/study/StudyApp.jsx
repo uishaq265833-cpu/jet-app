@@ -237,3 +237,238 @@ function Block({ b }) {
       return null;
   }
 }
+/* ------------------------------ screens ---------------------------- */
+
+function TopBar({ title, back, backLabel }) {
+  return (
+    <div className="sa-top">
+      <a className="sa-back" href={back}>‹ {backLabel || "Back"}</a>
+      <h1 className="sa-title">{title}</h1>
+    </div>
+  );
+}
+
+function Message({ title, text, link, linkLabel }) {
+  return (
+    <div className="sa-card">
+      <h2>{title}</h2>
+      <p className="sa-p">{text}</p>
+      <a className="sa-btn primary" href={link}>{linkLabel}</a>
+    </div>
+  );
+}
+
+function Picker({ study, setStudy }) {
+  const [picked, setPicked] = useState(() => study.subjects.filter((s) => s !== COMPULSORY));
+  const toggle = (s) =>
+    setPicked((p) => (p.includes(s) ? p.filter((x) => x !== s) : p.length < 3 ? [...p, s] : p));
+  const save = () => {
+    if (picked.length !== 3) return;
+    setStudy((s) => ({ ...s, subjects: [COMPULSORY, ...picked] }));
+    go("#/home");
+  };
+  return (
+    <>
+      <TopBar title="Choose your subjects" back="#/" backLabel="Gate" />
+      <div className="sa-card">
+        <p className="sa-p">English Language is compulsory. Choose <b>3 more</b> subjects for your UTME combination.</p>
+        <div className="sa-grid">
+          <button type="button" className="sa-pick on" disabled>{COMPULSORY} (compulsory)</button>
+          {ALL_SUBJECTS.map((s) => (
+            <button key={s} type="button" className={`sa-pick ${picked.includes(s) ? "on" : ""}`} onClick={() => toggle(s)}>
+              {s}
+            </button>
+          ))}
+        </div>
+        <p className="sa-sub" style={{ marginTop: 12 }}>{picked.length} of 3 chosen</p>
+        <div className="sa-row">
+          <button type="button" className="sa-btn primary" style={{ flex: 1 }} disabled={picked.length !== 3} onClick={save}>
+            Save my subjects
+          </button>
+        </div>
+      </div>
+    </>
+  );
+}
+
+function Home({ study }) {
+  return (
+    <>
+      <TopBar title="JET Study" back="#/" backLabel="Gate" />
+      <p className="sa-sub">Your subjects</p>
+      {study.subjects.map((s) => {
+        const list = topicsFor(s);
+        const done = list.filter((t) => (study.progress[t.id] || {}).done).length;
+        return (
+          <a key={s} className="sa-topic" href={hubLink(s)}>
+            <div className="sa-tmain">
+              <div className="sa-tname">{s}</div>
+              <p className="sa-sub">{list.length === 0 ? "No topics uploaded yet" : `${done} of ${list.length} topics done`}</p>
+            </div>
+            <span className="sa-back">›</span>
+          </a>
+        );
+      })}
+      <div className="sa-row">
+        <a className="sa-btn" href="#/home/subjects">Change subjects</a>
+      </div>
+    </>
+  );
+}
+
+function Chip({ label, state }) {
+  return <span className={`sa-chip ${state === "done" ? "on" : state === "now" ? "cur" : ""}`}>{label}</span>;
+}
+
+function Hub({ subject, study }) {
+  const list = topicsFor(subject);
+  const done = list.filter((t) => (study.progress[t.id] || {}).done).length;
+  return (
+    <>
+      <TopBar title={subject} back="#/home" backLabel="Subjects" />
+      {list.length > 0 && <p className="sa-sub">{done} of {list.length} topics done</p>}
+      {list.length === 0 && (
+        <div className="sa-card"><p className="sa-p">No topics have been uploaded for {subject} yet. Check back soon.</p></div>
+      )}
+      {list.map((t) => {
+        const prog = study.progress[t.id] || {};
+        const playable = t.sections.length > 0;
+        const open = playable && isTopicUnlocked(t, study.progress);
+        const prev = previousTopic(t);
+        const summary = prog.done ? "done" : open && (prog.section || 0) > 0 ? "now" : "";
+        const inner = (
+          <>
+            <div className="sa-badge">{t.order}</div>
+            <div className="sa-tmain">
+              <div className="sa-tname">{t.title}</div>
+              <p className="sa-sub">
+                {!playable ? "Content coming soon" : open ? `${t.sections.length} sections` : prev ? `Finish ${prev.title} first` : "Locked"}
+              </p>
+              {playable && (
+                <div className="sa-chips">
+                  <Chip label="Diagnostic" />
+                  <Chip label="Summary" state={summary} />
+                  <Chip label="Mastery" />
+                </div>
+              )}
+            </div>
+            <span className={`sa-state ${prog.done ? "done" : open ? "free" : ""}`}>
+              {prog.done ? "Done" : open ? "Open" : "Locked"}
+            </span>
+          </>
+        );
+        return open ? (
+          <a key={t.id} className="sa-topic" href={lessonLink(t.id)}>{inner}</a>
+        ) : (
+          <div key={t.id} className="sa-topic locked">{inner}</div>
+        );
+      })}
+    </>
+  );
+}
+
+function LessonBody({ topic, study, setStudy }) {
+  const total = topic.sections.length;
+  const saved = study.progress[topic.id] || { section: 0, done: false };
+  const [idx, setIdx] = useState(Math.min(Math.max(saved.section || 0, 0), total - 1));
+  const section = topic.sections[idx];
+
+  useEffect(() => {
+    window.scrollTo(0, 0);
+  }, [idx]);
+
+  const remember = (i, done) =>
+    setStudy((s) => {
+      const old = s.progress[topic.id] || {};
+      return { ...s, progress: { ...s.progress, [topic.id]: { section: i, done: done || old.done === true } } };
+    });
+  const jump = (i) => {
+    setIdx(i);
+    remember(i, false);
+  };
+  const finish = () => {
+    remember(idx, true);
+    go(hubLink(topic.subject));
+  };
+
+  return (
+    <>
+      <TopBar title={topic.title} back={hubLink(topic.subject)} backLabel="Topics" />
+      <div className="sa-card">
+        <h2>{section.title}</h2>
+        {section.blocks.map((b, i) => (
+          <Block key={`${section.id}-${i}`} b={b} />
+        ))}
+      </div>
+      <div className="sa-bar">
+        <div className="sa-bar-in">
+          <button type="button" className="sa-btn" disabled={idx === 0} onClick={() => jump(idx - 1)} aria-label="Previous section">‹</button>
+          <select className="sa-sel" value={idx} onChange={(e) => jump(Number(e.target.value))} aria-label="Jump to section">
+            {topic.sections.map((s, i) => (
+              <option key={s.id} value={i}>{`${i + 1} of ${total} · ${s.title}`}</option>
+            ))}
+          </select>
+          {idx < total - 1 ? (
+            <button type="button" className="sa-btn primary" onClick={() => jump(idx + 1)}>Next ›</button>
+          ) : (
+            <button type="button" className="sa-btn primary" onClick={finish}>Finish ✓</button>
+          )}
+        </div>
+      </div>
+    </>
+  );
+}
+
+function Lesson({ topicId, study, setStudy }) {
+  const topic = getTopic(topicId);
+  if (!topic || topic.sections.length === 0) {
+    return <Message title="Topic not found" text="This topic is not available yet." link="#/home" linkLabel="Back to subjects" />;
+  }
+  if (!isTopicUnlocked(topic, study.progress)) {
+    const prev = previousTopic(topic);
+    return (
+      <Message
+        title="This topic is locked"
+        text={prev ? `Finish ${prev.title} first to open ${topic.title}.` : "This topic is not open yet."}
+        link={hubLink(topic.subject)}
+        linkLabel="Back to topics"
+      />
+    );
+  }
+  return <LessonBody key={topic.id} topic={topic} study={study} setStudy={setStudy} />;
+}
+
+/* ------------------------------- main ------------------------------ */
+
+export default function StudyApp() {
+  const hash = useHash();
+  const [study, setStudy] = useStudy();
+  const [allowed] = useState(gateAllows);
+  const route = parseHash(hash);
+
+  let body;
+  if (!allowed) {
+    body = (
+      <Message
+        title="Activate to start studying"
+        text="Study access is locked or has no tokens. Go back to the Activation Gate and enter your code."
+        link="#/"
+        linkLabel="Go to Activation Gate"
+      />
+    );
+  } else {
+    const ready = study.subjects.length === 4;
+    const view = !ready ? "subjects" : route.view;
+    if (view === "subjects") body = <Picker study={study} setStudy={setStudy} />;
+    else if (view === "hub" && study.subjects.includes(route.subject)) body = <Hub subject={route.subject} study={study} />;
+    else if (view === "lesson") body = <Lesson topicId={route.topicId} study={study} setStudy={setStudy} />;
+    else body = <Home study={study} />;
+  }
+
+  return (
+    <div className="sa">
+      <style>{CSS}</style>
+      <div className="sa-wrap">{body}</div>
+    </div>
+  );
+}
