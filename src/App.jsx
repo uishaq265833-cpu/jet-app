@@ -1,8 +1,9 @@
 import React, { useEffect, useState } from "react";
 import ActivationGate from "./ActivationGate.jsx";
 import AdminPage from "./AdminPage.jsx";
+import AdminContent from "./AdminContent.jsx";
 import InstallBanner from "./InstallBanner.jsx";
-import StudyApp from "./study/StudyApp.jsx";
+import StudyWithContent from "./study/StudyWithContent.jsx";
 
 export default function App() {
   const [hash, setHash] = useState(() => window.location.hash);
@@ -12,7 +13,8 @@ export default function App() {
     return () => window.removeEventListener("hashchange", on);
   }, []);
   if (hash === "#/admin") return <AdminPage />;
-  if (hash.startsWith("#/home")) return <StudyApp />;
+  if (hash === "#/admin/content") return <AdminContent />;
+  if (hash.startsWith("#/home")) return <StudyWithContent />;
   return (
     <>
       <ActivationGate />
