@@ -1,6 +1,23 @@
 // AdminContent.jsx - private admin screen for lessons. Open it at your-link/#/admin/content
 import React, { useRef, useState } from "react";
-import { EXAMPLE_TOPIC, parseTopic } from "./study/parseTopic.js";
+import { EXAMPLE_TOPIC, parseTopic } from "./study/parseTopic.js";/** If the cursor is not inside a ## section, returns the end of the last section instead. */
+function sectionSafePos(text, pos) {
+  const lines = text.split("\n");
+  let part = "header";
+  let atCursor = "header";
+  let sectionEnd = -1;
+  let offset = 0;
+  for (let i = 0; i < lines.length; i += 1) {
+    const t = lines[i].trim();
+    if (t.startsWith("## ")) part = "summary";
+    else if (/^(DIAGNOSTIC|MASTERY)\s*:/.test(t)) part = "other";
+    if (offset <= pos) atCursor = part;
+    if (part === "summary" && t !== "") sectionEnd = offset + lines[i].length;
+    offset += lines[i].length + 1;
+  }
+  if (atCursor === "summary") return pos;
+  return sectionEnd >= 0 ? sectionEnd : pos;
+}
 
 async function callAdmin(key, payload) {
   const res = await fetch("/api/admin/content", {
@@ -141,7 +158,7 @@ export function ContentPanel({ adminKey, onLogout }) {
       const r = await callAdmin(adminKey, { action: "image_upload", dataUrl });
       const line = `IMG: ${r.id}${caption.trim() ? ` | ${caption.trim()}` : ""}`;
       const ta = taRef.current;
-      const pos = ta && typeof ta.selectionStart === "number" ? ta.selectionStart : text.length;
+            const pos = sectionSafePos(text, ta && typeof ta.selectionStart === "number" ? ta.selectionStart : text.length);
       const before = text.slice(0, pos);
       const after = text.slice(pos);
       setText(`${before}${before && !before.endsWith("\n") ? "\n" : ""}${line}\n${after}`);
