@@ -2,6 +2,7 @@
 import React, { useEffect, useState } from "react";
 import StudyApp from "./StudyApp.jsx";
 import { applyTopics, loadContent, syncContent } from "./contentStore.js";
+import { runtime } from "./runtime.js";
 
 function useHash() {
   const [hash, setHash] = useState(() => window.location.hash);
@@ -64,6 +65,7 @@ export default function StudyWithContent() {
     loadContent().then((content) => {
       if (!alive) return;
       applyTopics(content);
+      runtime.settings = content.state.settings;
       setLastSyncAt(content.state.lastSyncAt);
       setReady(true);
     });
@@ -78,6 +80,7 @@ export default function StudyWithContent() {
     setStatus(null);
     try {
       const r = await syncContent();
+      runtime.settings = r.fresh.state.settings;
       setLastSyncAt(r.fresh.state.lastSyncAt);
       setVersion((v) => v + 1);
       const extra = r.missingImages ? ` ${r.missingImages} picture(s) could not be downloaded. Try again.` : "";
