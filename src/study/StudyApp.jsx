@@ -5,6 +5,10 @@ import { ALL_SUBJECTS, COMPULSORY, TOPICS, loadStudy, saveStudy } from "./data.j
 import { BASE_CSS, Block } from "./blocks.jsx";
 import Quiz, { QUIZ_CSS } from "./Quiz.jsx";
 import { runtime } from "./runtime.js";
+import { CalendarPage, CountdownCard, PLAN_CSS, PlanSetup, ReviewPage, TodayCard } from "./Screens2.jsx";
+import { addMissed, dueCards, loadReview, saveReview } from "./review.js";
+import { loadMocks, mockQuestions, recordMock, sanitizeMockSettings, saveMocks, tokensEarned } from "./mock.js";
+import { buildSchedule, dateKey, extraRoutes, fmtDate, loadPlan, parseExtraRoute, savePlan, topicDateOpen, topicOpenDate } from "./plan.js";
 import {
   PASS_MARK,
   effectiveSettings,
@@ -57,7 +61,7 @@ function useSaved(load, save) {
   return [value, setValue];
 }
 
-const CSS = `${BASE_CSS}${QUIZ_CSS}
+const CSS = `${BASE_CSS}${QUIZ_CSS}${PLAN_CSS}
 .sa-badge.done{background:#12351f;color:#7fe0ab}
 .sa-top-r{margin-left:auto}
 `;
@@ -120,10 +124,27 @@ function Picker({ study, setStudy }) {
   );
 }
 
-function Home({ study, progress }) {
+function Home({ study, progress, plan, schedule, today, mocks, review, ctx }) {
+  const due = dueCards(review, today).length;
   return (
     <>
       <TopBar title="JET Study" back={routes.account} backLabel="Account" />
+      {plan ? (
+        <CountdownCard plan={plan} />
+      ) : (
+        <div className="sa-card">
+          <h2>Set your study plan</h2>
+          <p className="sa-p">Choose a start date and how many days you have. JET spreads your topics over those days.</p>
+          <a className="sa-btn primary" href={extraRoutes.plan}>Set up my plan</a>
+        </div>
+      )}
+      {plan && schedule && <TodayCard plan={plan} schedule={schedule} today={today} ctx={ctx} />}
+      <div className="sa-row" style={{ marginTop: 0 }}>
+        <a className="sa-btn" href={extraRoutes.calendar}>Calendar</a>
+        <a className="sa-btn" href={extraRoutes.review}>{due ? `Review (${due})` : "Review"}</a>
+        <a className="sa-btn" href={extraRoutes.plan}>{plan ? "Edit plan" : "Plan"}</a>
+      </div>
+      <p className="sa-sub">Reward tokens earned: {tokensEarned(progress, mocks, review)}</p>
       <p className="sa-sub">Your subjects</p>
       {study.subjects.map((s) => {
         const list = playableTopics(s, TOPICS);
@@ -142,7 +163,7 @@ function Home({ study, progress }) {
   );
 }
 
-function Hub({ subject, progress }) {
+function Hub({ subject, progress, schedule, today }) {
   const list = TOPICS.filter((t) => t.subject === subject).sort((a, b) => a.order - b.order);
   const play = playableTopics(subject, TOPICS);
   const done = play.filter((t) => topicComplete(t, progress)).length;
@@ -154,7 +175,8 @@ function Hub({ subject, progress }) {
       {list.map((t) => {
         const items = topicItems(t);
         const playable = items.length > 0;
-        const open = playable && topicUnlocked(t, progress, TOPICS);
+        const dateOk = !schedule || topicDateOpen(schedule, t.id, today);
+        const open = playable && topicUnlocked(t, progress, TOPICS) && dateOk;
         const complete = playable && topicComplete(t, progress);
         const prev = previousPlayable(t, TOPICS);
         const tp = progress.topics[t.id] || { diag: null, sections: {}, mastery: {} };
@@ -165,7 +187,7 @@ function Hub({ subject, progress }) {
             <div className="sa-badge">{t.order}</div>
             <div className="sa-tmain">
               <div className="sa-tname">{t.title}</div>
-              <p className="sa-sub">{!playable ? "Content coming soon" : open ? `${secs.length} sections` : prev ? `Finish ${prev.title} first` : "Locked"}</p>
+              <p className="sa-sub">{!playable ? "Content coming soon" : open ? `${secs.length} sections` : !dateOk ? `Opens ${fmtDate(topicOpenDate(schedule, t.id))}` : prev ? `Finish ${prev.title} first` : "Locked"}</p>
               {playable && (
                 <div className="sa-chips">
                   {items.some((i) => i.kind === "diag") && <Chip label="Diagnostic" state={tp.diag && tp.diag.done ? "done" : ""} />}
@@ -241,14 +263,17 @@ function SectionPage({ topic, sectionId, progress, setProgress }) {
   );
 }
 
-function QuizPage({ topic, kind, progress, setProgress }) {
+function QuizPage({ topic, kind, progress, setProgress, setReview, today }) {
   const [attempt, setAttempt] = useState(0);
   const state = itemStates(topic, progress).find((s) => s.item.kind === kind);
   if (!state) return <Message title="Quiz not found" text="This quiz is not available." link={routes.topic(topic.id)} linkLabel="Back to topic" />;
   if (!state.unlocked) return <Message title="This quiz is locked" text="Finish the part before it first." link={routes.topic(topic.id)} linkLabel="Back to topic" />;
   const questions = kind === "diag" ? topic.diagnostic : topic.mastery;
   const settings = effectiveSettings(topic, runtime.settings);
-  const onFinish = (r) => setProgress((p) => (kind === "diag" ? recordDiagnostic(p, topic.id, r) : recordMastery(p, topic.id, r)));
+  const onFinish = (r) => {
+    setProgress((p) => (kind === "diag" ? recordDiagnostic(p, topic.id, r) : recordMastery(p, topic.id, r)));
+    setReview((s) => addMissed(s, topic, questions, r.missed, today));
+  };
   return (
     <>
       <TopBar title={kind === "diag" ? "Diagnostic quiz" : "Mastery quiz"} back={routes.topic(topic.id)} backLabel="Topic" />
@@ -259,6 +284,37 @@ function QuizPage({ topic, kind, progress, setProgress }) {
         passMark={kind === "mastery" ? PASS_MARK : null}
         onFinish={onFinish}
         onBack={() => go(routes.topic(topic.id))}
+        onRetry={() => setAttempt((a) => a + 1)}
+      />
+    </>
+  );
+}
+
+function MockPage({ n, schedule, today, study, mocks, setMocks, setReview }) {
+  const [attempt, setAttempt] = useState(0);
+  const day = schedule ? schedule.days.find((d) => d.type === "mock" && d.mock === n) : null;
+  if (!day) return <Message title="Mock not found" text="Set up your plan to see your mock exams." link={extraRoutes.plan} linkLabel="Open plan" />;
+  if (day.date > today) return <Message title="Not open yet" text={`This mock opens on ${fmtDate(day.date)}.`} link={extraRoutes.calendar} linkLabel="Open calendar" />;
+  const cfg = sanitizeMockSettings(runtime.settings && runtime.settings.mock);
+  const questions = mockQuestions(schedule, day, TOPICS, study.subjects, cfg);
+  if (!questions.length) return <Message title="No questions yet" text="Mock questions come from the quizzes in your topics. Update your lessons first." link={routes.home} linkLabel="Back to subjects" />;
+  const minutes = cfg.minutes || Math.max(5, questions.length);
+  const best = mocks.mocks[n];
+  const onFinish = (r) => {
+    setMocks((m) => recordMock(m, n, r, cfg.passPct));
+    setReview((s) => addMissed(s, { id: "mock", title: "Mock exam", subject: "Mock" }, questions, r.missed, today));
+  };
+  return (
+    <>
+      <TopBar title={`Mock exam ${n}`} back={routes.home} backLabel="Subjects" />
+      {best && best.attempts.length > 0 && <p className="sa-sub">Best so far: {best.best}% · {best.passed ? "passed" : `pass mark ${cfg.passPct}%`}</p>}
+      <Quiz
+        key={`mock-${n}-${attempt}`}
+        questions={questions}
+        settings={{ timer: { mode: "set", minutes }, feedback: "after" }}
+        passMark={cfg.passPct}
+        onFinish={onFinish}
+        onBack={() => go(routes.home)}
         onRetry={() => setAttempt((a) => a + 1)}
       />
     </>
@@ -294,22 +350,59 @@ export default function StudyApp() {
   const hash = useHash();
   const [study, setStudy] = useSaved(loadStudy, saveStudy);
   const [progress, setProgress] = useSaved(loadProgress, saveProgress);
+  const [plan, setPlan] = useSaved(loadPlan, savePlan);
+  const [review, setReview] = useSaved(loadReview, saveReview);
+  const [mocks, setMocks] = useSaved(loadMocks, saveMocks);
   const [allowed] = useState(gateAllows);
-  const route = parseStudyRoute(hash);
+  const [, setTick] = useState(0);
+  useEffect(() => {
+    const id = setInterval(() => setTick((t) => t + 1), 30000); // keeps "today" fresh after midnight
+    return () => clearInterval(id);
+  }, []);
+  const today = dateKey(new Date());
+  const route = parseExtraRoute(hash) || parseStudyRoute(hash);
+  const ready = study.subjects.length === 4;
+  const schedule = plan && ready ? buildSchedule(plan, TOPICS, study.subjects) : null;
+  const ctx = { topicsById: Object.fromEntries(TOPICS.map((t) => [t.id, t])), progress, mocks };
 
   let body;
   if (!allowed) {
     body = <Message title="Activate to start studying" text="Study access is locked or has no tokens. Go to Activation and enter your code." link="#/gate" linkLabel="Go to Activation" />;
   } else if (route.view === "account") {
     body = <Account />;
-  } else if (study.subjects.length !== 4 || route.view === "subjects") {
+  } else if (!ready || route.view === "subjects") {
     body = <Picker study={study} setStudy={setStudy} />;
+  } else if (route.view === "plan") {
+    body = (
+      <>
+        <TopBar title="Study plan" back={routes.home} backLabel="Subjects" />
+        <PlanSetup plan={plan} topics={TOPICS} subjects={study.subjects} today={today} onSave={(p) => { setPlan(p); go(routes.home); }} onCancel={() => go(routes.home)} />
+      </>
+    );
+  } else if (route.view === "calendar") {
+    body = (
+      <>
+        <TopBar title="Calendar" back={routes.home} backLabel="Subjects" />
+        {schedule ? <CalendarPage schedule={schedule} today={today} ctx={ctx} /> : <Message title="No plan yet" text="Set up your plan to see your calendar." link={extraRoutes.plan} linkLabel="Set up my plan" />}
+      </>
+    );
+  } else if (route.view === "review") {
+    body = (
+      <>
+        <TopBar title="Review cards" back={routes.home} backLabel="Subjects" />
+        <ReviewPage review={review} setReview={setReview} today={today} />
+      </>
+    );
+  } else if (route.view === "mock") {
+    body = <MockPage n={route.mock} schedule={schedule} today={today} study={study} mocks={mocks} setMocks={setMocks} setReview={setReview} />;
   } else if (route.view === "hub" && study.subjects.includes(route.subject)) {
-    body = <Hub subject={route.subject} progress={progress} />;
+    body = <Hub subject={route.subject} progress={progress} schedule={schedule} today={today} />;
   } else if (["topic", "diag", "section", "mastery"].includes(route.view)) {
     const topic = topicById(route.topicId);
     if (!topic || topicItems(topic).length === 0) {
       body = <Message title="Topic not found" text="This topic is not available yet." link={routes.home} linkLabel="Back to subjects" />;
+    } else if (schedule && !topicDateOpen(schedule, topic.id, today)) {
+      body = <Message title="Not open yet" text={`This topic opens on ${fmtDate(topicOpenDate(schedule, topic.id))}.`} link={routes.hub(topic.subject)} linkLabel="Back to topics" />;
     } else if (!topicUnlocked(topic, progress, TOPICS)) {
       const prev = previousPlayable(topic, TOPICS);
       body = <Message title="This topic is locked" text={prev ? `Finish ${prev.title} first to open ${topic.title}.` : "This topic is not open yet."} link={routes.hub(topic.subject)} linkLabel="Back to topics" />;
@@ -318,10 +411,10 @@ export default function StudyApp() {
     } else if (route.view === "section") {
       body = <SectionPage topic={topic} sectionId={route.sectionId} progress={progress} setProgress={setProgress} />;
     } else {
-      body = <QuizPage topic={topic} kind={route.view === "diag" ? "diag" : "mastery"} progress={progress} setProgress={setProgress} />;
+      body = <QuizPage topic={topic} kind={route.view === "diag" ? "diag" : "mastery"} progress={progress} setProgress={setProgress} setReview={setReview} today={today} />;
     }
   } else {
-    body = <Home study={study} progress={progress} />;
+    body = <Home study={study} progress={progress} plan={plan} schedule={schedule} today={today} mocks={mocks} review={review} ctx={ctx} />;
   }
 
   return (
