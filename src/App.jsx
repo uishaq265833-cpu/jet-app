@@ -2,6 +2,7 @@ import React, { useEffect, useState } from "react";
 import ActivationGate from "./ActivationGate.jsx";
 import AdminPage from "./AdminPage.jsx";
 import AdminContent from "./AdminContent.jsx";
+import AdminSchool from "./AdminSchool.jsx";
 import InstallBanner from "./InstallBanner.jsx";
 import StudyWithContent from "./study/StudyWithContent.jsx";
 import { loadGateState, parseDate } from "./gateStorage.js";
@@ -40,6 +41,7 @@ export default function App() {
 
   if (hash === "#/admin") return <AdminPage />;
   if (hash === "#/admin/content") return <AdminContent />;
+  if (hash === "#/admin/school") return <AdminSchool />;
   if (hash.startsWith("#/home")) {
     return (
       <>
