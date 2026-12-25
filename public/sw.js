@@ -1,7 +1,7 @@
-// sw.js - keeps JET working offline.
+// sw.js - keeps JET working offline, and shows reminder notifications.
 // Bump VERSION on every release so old files are removed.
 
-const VERSION = "jet-v2";
+const VERSION = "jet-v3";
 const SHELL_CACHE = `${VERSION}-shell`;
 const ASSET_CACHE = `${VERSION}-assets`;
 const SHELL_URL = "/index.html";
@@ -96,6 +96,40 @@ self.addEventListener("fetch", (event) => {
           return res;
         })
         .catch(() => new Response("", { status: 504, statusText: "Offline" }));
+    })
+  );
+});
+
+// Daily reminder notifications (web push).
+self.addEventListener("push", (event) => {
+  let data = {};
+  try {
+    data = event.data ? event.data.json() : {};
+  } catch (_) {
+    data = { body: event.data ? event.data.text() : "" };
+  }
+  event.waitUntil(
+    self.registration.showNotification(data.title || "JET reminder", {
+      body: data.body || "Time for today's JET task.",
+      icon: "/icon.svg",
+      badge: "/icon.svg",
+      data: { url: data.url || "/#/home" },
+    })
+  );
+});
+
+self.addEventListener("notificationclick", (event) => {
+  event.notification.close();
+  const url = (event.notification.data && event.notification.data.url) || "/#/home";
+  event.waitUntil(
+    self.clients.matchAll({ type: "window", includeUncontrolled: true }).then((list) => {
+      for (const c of list) {
+        if ("focus" in c) {
+          if (c.navigate) c.navigate(url).catch(() => {});
+          return c.focus();
+        }
+      }
+      return self.clients.openWindow(url);
     })
   );
 });
