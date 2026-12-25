@@ -2,7 +2,8 @@
 import React, { useEffect, useState } from "react";
 import StudyApp from "./StudyApp.jsx";
 import { applyTopics, loadContent, syncContent } from "./contentStore.js";
-import { runtime } from "./runtime.js";
+import { planLocked, setRuntimeSettings, syncCloud } from "./cloud.js";
+import { AccountScreen, LeaderboardPage, LockedPlan } from "./Screens3.jsx";
 
 function useHash() {
   const [hash, setHash] = useState(() => window.location.hash);
@@ -34,6 +35,7 @@ export function UpdateBar({ lastSyncAt, busy, status, onUpdate }) {
     minHeight: 44, padding: "8px 14px", borderRadius: 10, border: "1px solid #1d4fd8", background: "#1d4fd8",
     color: "#fff", font: "inherit", fontWeight: 700, flex: "none",
   };
+  const link = { color: "#7fb0ff", fontWeight: 600, textDecoration: "none" };
   return (
     <div style={box}>
       <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
@@ -44,6 +46,10 @@ export function UpdateBar({ lastSyncAt, busy, status, onUpdate }) {
         <button type="button" style={{ ...btn, opacity: busy ? 0.6 : 1 }} disabled={busy} onClick={onUpdate}>
           {busy ? "Updating..." : "Update lessons"}
         </button>
+      </div>
+      <div style={{ marginTop: 8, display: "flex", gap: 16, fontSize: 13 }}>
+        <a style={link} href="#/home/leaderboard">Leaderboard</a>
+        <a style={link} href="#/home/account">Account and reminders</a>
       </div>
       {status && (
         <div style={{ marginTop: 8, color: status.ok ? "#7fe0ab" : "#ffc9c7", fontSize: 13 }} role="status">{status.text}</div>
@@ -65,7 +71,7 @@ export default function StudyWithContent() {
     loadContent().then((content) => {
       if (!alive) return;
       applyTopics(content);
-      runtime.settings = content.state.settings;
+      setRuntimeSettings(content.state.settings);
       setLastSyncAt(content.state.lastSyncAt);
       setReady(true);
     });
@@ -80,11 +86,18 @@ export default function StudyWithContent() {
     setStatus(null);
     try {
       const r = await syncContent();
-      runtime.settings = r.fresh.state.settings;
+      let extra = r.missingImages ? ` ${r.missingImages} picture(s) could not be downloaded. Try again.` : "";
+      let cloudOk = true;
+      try {
+        await syncCloud(); // school settings, plan, leaderboard and your progress report
+      } catch (e) {
+        cloudOk = false;
+        extra += ` Progress sync did not finish: ${e && e.message ? e.message : "try again"}`;
+      }
+      setRuntimeSettings(r.fresh.state.settings);
       setLastSyncAt(r.fresh.state.lastSyncAt);
       setVersion((v) => v + 1);
-      const extra = r.missingImages ? ` ${r.missingImages} picture(s) could not be downloaded. Try again.` : "";
-      setStatus({ ok: r.missingImages === 0, text: `Updated. ${r.added} new or changed, ${r.removed} removed.${extra}` });
+      setStatus({ ok: r.missingImages === 0 && cloudOk, text: `Updated. ${r.added} new or changed, ${r.removed} removed.${extra}` });
     } catch (e) {
       setStatus({ ok: false, text: e && e.message ? e.message : "Could not update. Try again." });
     } finally {
@@ -95,6 +108,9 @@ export default function StudyWithContent() {
   if (!ready) {
     return <div style={{ minHeight: "100dvh", background: "#0b1220", color: "#9aa8c4", padding: 24, fontFamily: "system-ui, sans-serif" }}>Loading lessons...</div>;
   }
+  if (hash === "#/home/account") return <AccountScreen />;
+  if (hash === "#/home/leaderboard") return <LeaderboardPage />;
+  if (hash === "#/home/plan" && planLocked()) return <LockedPlan />;
   return (
     <>
       <StudyApp key={version} />
