@@ -10,5 +10,8 @@
         { "key": "Service-Worker-Allowed", "value": "/" }
       ]
     }
+  ],
+  "crons": [
+    { "path": "/api/push", "schedule": "0 6 * * *" }
   ]
 }
