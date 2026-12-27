@@ -46,19 +46,27 @@ export default async function handler(req, res) {
       const okCron = cron && same(auth, `Bearer ${cron}`);
       const okAdmin = admin && admin.length >= 8 && same(req.headers["x-admin-key"] || "", admin);
       if (!okCron && !okAdmin) return res.status(401).json({ error: "Not allowed." });
-      const pub = process.env.VAPID_PUBLIC_KEY;
-      const priv = process.env.VAPID_PRIVATE_KEY;
-      if (!pub || !priv) return res.status(500).json({ error: "VAPID keys are not set in Vercel yet." });
+      const pub = String(process.env.VAPID_PUBLIC_KEY || "").trim();
+      const priv = String(process.env.VAPID_PRIVATE_KEY || "").trim();
+      if (!pub || !priv) return res.status(500).json({ error: "VAPID keys are not set in Vercel yet. Add VAPID_PUBLIC_KEY and VAPID_PRIVATE_KEY, then redeploy." });
+      let subject = String(process.env.VAPID_SUBJECT || "").trim() || "mailto:admin@example.com";
+      if (!/^(mailto:|https?:\/\/)/i.test(subject) && subject.includes("@")) subject = `mailto:${subject}`;
       const webpush = (await import("web-push")).default;
-      webpush.setVapidDetails(process.env.VAPID_SUBJECT || "mailto:admin@example.com", pub, priv);
+      try {
+        webpush.setVapidDetails(subject, pub, priv);
+      } catch (e) {
+        return res.status(500).json({ error: `Reminder setup problem: ${e.message}. Check VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY and VAPID_SUBJECT in Vercel. The two keys must come from the same Create reminder keys click.` });
+      }
       const school = await redis.get("config:school");
       const message = (school && school.reminder && school.reminder.message) || "Time for today's JET task. Open the app to see it.";
       const payload = JSON.stringify({ title: "JET reminder", body: message, url: "/#/home" });
       const subs = (await redis.hgetall("push:subs")) || {};
       const entries = Object.entries(subs);
+      if (entries.length === 0) return res.status(409).json({ error: "No phone has turned reminders on yet. On a student phone open Account and reminders, then tap Turn reminders on." });
       let sent = 0;
       let removed = 0;
       let failed = 0;
+      let firstError = "";
       for (let i = 0; i < entries.length; i += 20) {
         const batch = entries.slice(i, i + 20);
         const results = await Promise.allSettled(batch.map(([, sub]) => webpush.sendNotification(sub, payload)));
@@ -67,9 +75,13 @@ export default async function handler(req, res) {
           else if ([404, 410].includes(results[j].reason && results[j].reason.statusCode)) {
             await redis.hdel("push:subs", batch[j][0]);
             removed += 1;
-          } else failed += 1;
+          } else {
+            failed += 1;
+            if (!firstError) firstError = String((results[j].reason && results[j].reason.message) || "unknown error");
+          }
         }
       }
+      if (sent === 0 && failed > 0) return res.status(500).json({ error: `Could not send any reminder: ${firstError}. This usually means the public and private keys do not match, so create new keys once, put both in Vercel, redeploy, and ask students to turn reminders off and on.` });
       return res.status(200).json({ sent, removed, failed, total: entries.length });
     }
 
