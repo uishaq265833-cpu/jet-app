@@ -1,14 +1,18 @@
 // mock.js - general mock exams (unlimited retakes, one token per mock) and reward tokens.
 export const MOCKS_KEY = "jet.mocks.v1";
-export const DEFAULT_MOCK = { perSubject: 10, minutes: 0, passPct: 90 };
+export const COMPULSORY_NAME = "English Language";
+// JAMB layout: English 60 questions, each other subject 40, 2 hours for the whole paper.
+export const DEFAULT_MOCK = { perSubject: 40, englishQuestions: 60, minutes: 120, passPct: 90 };
 
 export function sanitizeMockSettings(raw) {
   const out = { ...DEFAULT_MOCK };
   if (!raw || typeof raw !== "object") return out;
   const per = Math.round(Number(raw.perSubject));
+  const eng = Math.round(Number(raw.englishQuestions));
   const min = Math.round(Number(raw.minutes));
   const pass = Math.round(Number(raw.passPct));
-  if (per >= 1 && per <= 60) out.perSubject = per;
+  if (per >= 1 && per <= 100) out.perSubject = per;
+  if (eng >= 1 && eng <= 100) out.englishQuestions = eng;
   if (min >= 0 && min <= 300) out.minutes = min;
   if (pass >= 1 && pass <= 100) out.passPct = pass;
   return out;
@@ -84,14 +88,17 @@ function shuffle(list, seed) {
   return a;
 }
 
-/** Questions come from the topics scheduled before this mock, a fair share for each subject. */
+/**
+ * English gets its own number of questions, the other subjects share another.
+ * Questions come first from the topics scheduled before this mock. If there are not enough,
+ * the rest of that subject's questions fill the gap, so the paper keeps its full size.
+ */
 export function mockQuestions(schedule, mockDay, topics, subjects, settings) {
   const earlier = new Set(schedule.days.filter((d) => d.type === "work" && d.n < mockDay.n).flatMap((d) => d.topicIds));
   const out = [];
   subjects.forEach((subject, si) => {
-    const own = topics.filter((t) => t.subject === subject);
-    const used = earlier.size ? own.filter((t) => earlier.has(t.id)) : own;
-    const pool = (used.length ? used : own).flatMap((t) =>
+    const count = subject === COMPULSORY_NAME ? settings.englishQuestions : settings.perSubject;
+    const bank = (t) =>
       [...(Array.isArray(t.diagnostic) ? t.diagnostic : []), ...(Array.isArray(t.mastery) ? t.mastery : [])].map((q) => ({
         ...q,
         id: `${t.id}:${q.id}`,
@@ -99,9 +106,12 @@ export function mockQuestions(schedule, mockDay, topics, subjects, settings) {
         _topicId: t.id,
         _topicTitle: t.title,
         _subject: subject,
-      }))
-    );
-    shuffle(pool, mockDay.mock * 7919 + si * 104729).slice(0, settings.perSubject).forEach((q) => out.push(q));
+      }));
+    const own = topics.filter((t) => t.subject === subject);
+    const first = own.filter((t) => earlier.has(t.id)).flatMap(bank);
+    const rest = own.filter((t) => !earlier.has(t.id)).flatMap(bank);
+    const seed = mockDay.mock * 7919 + si * 104729;
+    [...shuffle(first, seed), ...shuffle(rest, seed + 1)].slice(0, count).forEach((q) => out.push(q));
   });
   return out;
 }
