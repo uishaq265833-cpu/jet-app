@@ -93,7 +93,7 @@ export default async function handler(req, res) {
       ok: true,
       serverTime: new Date(now).toISOString(),
       board: { rows, total: ranked.length, me: mine ? { rank: mine.rank, tokens: mine.tokens } : null },
-      config: { cohort: cfg.cohort || null, mock: cfg.mock || null, reminder: cfg.reminder || null, vapidPublic: process.env.VAPID_PUBLIC_KEY || "" },
+      config: { cohort: cfg.cohort || null, mock: cfg.mock || null, reminder: cfg.reminder || null, vapidPublic: String(process.env.VAPID_PUBLIC_KEY || "").trim()
     });
   } catch (err) {
     console.error("report failed", err);
