@@ -228,10 +228,18 @@ function keyBytes(s) {
 export async function enableReminders(fetchImpl) {
   const f = fetchImpl || ((...a) => fetch(...a));
   if (!pushSupported()) throw new Error("This browser cannot show reminders. On iPhone, add JET to your Home Screen first.");
-  const pub = (loadCloud().config || {}).vapidPublic;
-  if (!pub) throw new Error("Tap Sync progress first, so the app can get the reminder settings. If this keeps happening, ask your teacher.");
   const code = (loadGateState().activation || {}).code;
   if (!code) throw new Error("Activate with your code first.");
+  let pub = (loadCloud().config || {}).vapidPublic;
+  if (!pub) {
+    try {
+      await syncCloud(f); // fetches the reminder key from the server
+    } catch (_) {
+      /* the message below explains */
+    }
+    pub = (loadCloud().config || {}).vapidPublic;
+  }
+  if (!pub) throw new Error("Reminders are not set up on the server yet. Ask your teacher to finish the reminder setup, then try again.");
   if ((await Notification.requestPermission()) !== "granted") throw new Error("Notifications were not allowed. You can allow them in your browser settings.");
   const reg = await swReady();
   const sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: keyBytes(pub) });
